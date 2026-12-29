@@ -411,6 +411,26 @@ jobs:
               }
           }
           EOF
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+      - name: Logo lagana
+        run: |
+          mkdir -p app/src/main/res/drawable-nodpi
+          cp repo/logo.png app/src/main/res/drawable-nodpi/logo.png
+          python3 - <<'EOF'
+          m = 'app/src/main/AndroidManifest.xml'
+          s = open(m).read()
+          if 'android:icon' not in s:
+              s = s.replace('android:label="GEN"', 'android:label="GEN" android:icon="@drawable/logo"')
+          open(m, 'w').write(s)
+          j = 'app/src/main/java/com/gen/assistant/MainActivity.java'
+          s = open(j).read()
+          if 'ImageView logo' not in s:
+              s = s.replace('top.addView(title,', 'ImageView logo = new ImageView(this); logo.setImageResource(R.drawable.logo); top.addView(logo, new LinearLayout.LayoutParams(dp(40), dp(40))); top.addView(title,')
+          s = s.replace('setContentView(root);', 'setContentView(root); ImageView splash = new ImageView(this); splash.setImageResource(R.drawable.logo); splash.setBackgroundColor(0xFFFFFFFF); addContentView(splash, new android.view.ViewGroup.LayoutParams(-1, -1)); splash.postDelayed(() -> splash.setVisibility(android.view.View.GONE), 1800);')
+          open(j, 'w').write(s)
+          EOF
       - name: APK banana
         run: gradle :app:assembleDebug
       - uses: actions/upload-artifact@v4
