@@ -33,14 +33,15 @@ jobs:
                   applicationId 'com.gen.assistant'
                   minSdk 26
                   targetSdk 35
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode 2
+                  versionName '2.0'
               }
           }
           EOF
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
               <queries>
                   <intent>
                       <action android:name="android.intent.action.MAIN" />
@@ -51,7 +52,7 @@ jobs:
                   </intent>
               </queries>
               <application android:label="GEN" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-                  <activity android:name=".MainActivity" android:exported="true">
+                  <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
@@ -64,65 +65,163 @@ jobs:
           cat > app/src/main/java/com/gen/assistant/MainActivity.java <<'EOF'
           package com.gen.assistant;
 
-          import android.app.Activity;
-          import android.content.Intent;
+          import android.app.*;
+          import android.content.*;
           import android.content.pm.ResolveInfo;
+          import android.graphics.*;
+          import android.graphics.drawable.GradientDrawable;
           import android.hardware.camera2.CameraCharacteristics;
           import android.hardware.camera2.CameraManager;
           import android.net.Uri;
           import android.os.Bundle;
           import android.speech.RecognizerIntent;
           import android.speech.tts.TextToSpeech;
+          import android.speech.tts.Voice;
+          import android.view.*;
           import android.widget.*;
-          import java.util.ArrayList;
-          import java.util.Locale;
+          import org.json.*;
+          import java.io.*;
+          import java.net.*;
+          import java.util.*;
 
           public class MainActivity extends Activity {
-              private TextView log;
+              private LinearLayout chat;
+              private ScrollView scroll;
+              private EditText input;
               private TextToSpeech tts;
+              private SharedPreferences sp;
+              private final JSONArray convo = new JSONArray();
+              private static final String SYS = "You are GEN, a smart personal assistant on an Android phone. "
+                      + "Reply in the same language the user uses (Hindi, Hinglish or English). Keep answers short and clear. "
+                      + "When asked for code, write complete working code in a code block.";
+
+              private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+
+              private GradientDrawable bg(int color, int r) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setColor(color);
+                  g.setCornerRadius(dp(r));
+                  return g;
+              }
+
+              private Button btn(String t, int color) {
+                  Button b = new Button(this);
+                  b.setText(t);
+                  b.setTextColor(Color.WHITE);
+                  b.setAllCaps(false);
+                  b.setBackground(bg(color, 22));
+                  return b;
+              }
 
               @Override
               protected void onCreate(Bundle b) {
                   super.onCreate(b);
+                  sp = getSharedPreferences("gen", 0);
+
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
+                  root.setBackgroundColor(0xFF0F1115);
                   root.setFitsSystemWindows(true);
 
-                  log = new TextView(this);
-                  log.setTextSize(18);
-                  log.setPadding(32, 32, 32, 32);
-                  log.setText("GEN: Namaste! Boliye, kya karun?\n");
-                  ScrollView scroll = new ScrollView(this);
-                  scroll.addView(log);
+                  LinearLayout top = new LinearLayout(this);
+                  top.setGravity(Gravity.CENTER_VERTICAL);
+                  top.setPadding(dp(16), dp(8), dp(12), dp(8));
+                  TextView title = new TextView(this);
+                  title.setText("GEN");
+                  title.setTextSize(24);
+                  title.setTypeface(Typeface.DEFAULT_BOLD);
+                  title.setTextColor(0xFF7AA2FF);
+                  top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+                  Button hb = btn("History", 0xFF2A2F3A);
+                  hb.setOnClickListener(v -> showHistory());
+                  top.addView(hb);
+                  Button kb = btn("Key", 0xFF2A2F3A);
+                  kb.setOnClickListener(v -> askKey());
+                  top.addView(kb);
+                  root.addView(top);
+
+                  chat = new LinearLayout(this);
+                  chat.setOrientation(LinearLayout.VERTICAL);
+                  scroll = new ScrollView(this);
+                  scroll.addView(chat);
                   root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-                  EditText input = new EditText(this);
-                  input.setHint("Yahan likhiye");
-                  root.addView(input);
-
-                  Button send = new Button(this);
-                  send.setText("Bhejo");
-                  send.setOnClickListener(v -> {
-                      run(input.getText().toString());
-                      input.setText("");
-                  });
-                  root.addView(send);
-
-                  Button mic = new Button(this);
-                  mic.setText("Boliye");
+                  LinearLayout bar = new LinearLayout(this);
+                  bar.setGravity(Gravity.CENTER_VERTICAL);
+                  bar.setPadding(dp(8), dp(6), dp(8), dp(8));
+                  input = new EditText(this);
+                  input.setHint("GEN se kuch bhi kahiye");
+                  input.setHintTextColor(0xFF8A8F99);
+                  input.setTextColor(Color.WHITE);
+                  input.setBackground(bg(0xFF1B1F27, 22));
+                  input.setPadding(dp(16), dp(10), dp(16), dp(10));
+                  bar.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
+                  Button mic = btn("Mic", 0xFF3D5AFE);
                   mic.setOnClickListener(v -> listen());
-                  root.addView(mic);
+                  bar.addView(mic);
+                  Button send = btn("Bhejo", 0xFF2E7D32);
+                  send.setOnClickListener(v -> {
+                      String t = input.getText().toString().trim();
+                      input.setText("");
+                      if (!t.isEmpty()) run(t);
+                  });
+                  bar.addView(send);
+                  root.addView(bar);
 
                   setContentView(root);
-                  tts = new TextToSpeech(this, status -> {
-                      if (status == TextToSpeech.SUCCESS) tts.setLanguage(new Locale("en", "IN"));
+
+                  tts = new TextToSpeech(this, st -> {
+                      if (st != TextToSpeech.SUCCESS) return;
+                      tts.setLanguage(new Locale("en", "IN"));
+                      tts.setPitch(0.75f);
+                      tts.setSpeechRate(0.95f);
+                      try {
+                          for (Voice v : tts.getVoices()) {
+                              String n = v.getName().toLowerCase(Locale.ROOT);
+                              if (n.startsWith("en-in") && n.contains("x-end")) {
+                                  tts.setVoice(v);
+                                  break;
+                              }
+                          }
+                      } catch (Exception e) { }
                   });
+
+                  bubble("GEN", "Namaste Niraj! Main GEN hoon. Boliye, kya karun?");
+              }
+
+              private void bubble(String who, String text) {
+                  boolean me = who.equals("Aap");
+                  TextView tv = new TextView(this);
+                  tv.setText(text);
+                  tv.setTextSize(16);
+                  tv.setTextColor(Color.WHITE);
+                  tv.setTextIsSelectable(true);
+                  tv.setPadding(dp(14), dp(10), dp(14), dp(10));
+                  tv.setBackground(bg(me ? 0xFF3D5AFE : 0xFF1F2430, 18));
+                  tv.setMaxWidth(dp(300));
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+                  p.setMargins(dp(12), dp(6), dp(12), dp(6));
+                  p.gravity = me ? Gravity.END : Gravity.START;
+                  chat.addView(tv, p);
+                  scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+              }
+
+              private void say(String s) {
+                  bubble("GEN", s);
+                  speak(s);
+              }
+
+              private void speak(String s) {
+                  String t = s.replaceAll("(?s)```.*?```", " Code upar likha hai. ")
+                          .replaceAll("[*#`_]", "");
+                  if (t.length() > 400) t = t.substring(0, 400);
+                  tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "gen");
               }
 
               private void listen() {
                   Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                   i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                  i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
+                  i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN");
                   try {
                       startActivityForResult(i, 1);
                   } catch (Exception e) {
@@ -137,11 +236,6 @@ jobs:
                   if (r != null && !r.isEmpty()) run(r.get(0));
               }
 
-              private void say(String s) {
-                  log.append("GEN: " + s + "\n");
-                  tts.speak(s, TextToSpeech.QUEUE_FLUSH, null, "gen");
-              }
-
               private String strip(String s, String words) {
                   return s.replaceAll("\\b(" + words + ")\\b", " ").replaceAll("\\s+", " ").trim();
               }
@@ -154,23 +248,56 @@ jobs:
                   }
               }
 
+              private void addHistory(String q) {
+                  String old = sp.getString("h", "");
+                  String nw = q + (old.isEmpty() ? "" : "\n" + old);
+                  String[] a = nw.split("\n");
+                  if (a.length > 30) nw = String.join("\n", Arrays.copyOf(a, 30));
+                  sp.edit().putString("h", nw).apply();
+              }
+
+              private void showHistory() {
+                  String h = sp.getString("h", "");
+                  if (h.isEmpty()) {
+                      say("Abhi koi history nahi hai");
+                      return;
+                  }
+                  final String[] items = h.split("\n");
+                  new AlertDialog.Builder(this).setTitle("History")
+                          .setItems(items, (d, i) -> run("search " + items[i])).show();
+              }
+
+              private void askKey() {
+                  final EditText e = new EditText(this);
+                  e.setText(sp.getString("key", ""));
+                  e.setSingleLine(true);
+                  new AlertDialog.Builder(this).setTitle("Gemini API key")
+                          .setView(e)
+                          .setPositiveButton("Save", (d, w) -> {
+                              sp.edit().putString("key", e.getText().toString().trim()).apply();
+                              say("Key save ho gayi");
+                          })
+                          .setNegativeButton("Cancel", null).show();
+              }
+
               private void run(String text) {
                   String c = text.toLowerCase(Locale.ROOT).trim();
                   if (c.isEmpty()) return;
-                  log.append("Aap: " + text + "\n");
+                  bubble("Aap", text);
 
                   if (c.contains("torch") || c.contains("flashlight")) {
                       torch(!c.matches(".*\\b(off|band|bandh)\\b.*"));
-                  } else if (c.matches(".*\\b(search|dhundo|dhundho)\\b.*")) {
-                      boolean yt = c.contains("youtube");
-                      String q = strip(c, "gen|youtube|google|par|pe|on|search|karo|kar|do|dhundo|dhundho|for");
+                  } else if (c.matches(".*\\b(search|dhundo|dhundho|play)\\b.*")) {
+                      boolean yt = c.contains("youtube") || c.contains("play") || c.contains("song");
+                      String q = strip(c, "gen|youtube|google|par|pe|on|search|karo|kar|do|dhundo|dhundho|for|play");
+                      addHistory(q);
                       say(q + " search kar raha hoon");
                       web((yt ? "https://www.youtube.com/results?search_query="
                               : "https://www.google.com/search?q=") + Uri.encode(q));
-                  } else if (c.matches(".*\\b(open|kholo|khol|chalao)\\b.*")) {
+                  } else if (c.matches("^(gen )?(open|kholo|khol|chalao)\\b.*") || c.matches(".*\\b(kholo|khol)$")) {
                       open(strip(c, "gen|open|kholo|khol|chalao|karo|kar|do|app"));
                   } else {
-                      say("Ye abhi nahi aata. Kholo, search ya torch bolkar dekhiye");
+                      askGemini(text);
                   }
               }
 
@@ -212,6 +339,69 @@ jobs:
                   } catch (Exception e) {
                       say("Torch nahi chal payi");
                   }
+              }
+
+              private void askGemini(String text) {
+                  final String key = sp.getString("key", "");
+                  if (key.isEmpty()) {
+                      say("Smart jawab ke liye pehle upar Key button se Gemini key daaliye");
+                      return;
+                  }
+                  try {
+                      JSONObject u = new JSONObject();
+                      u.put("role", "user");
+                      u.put("parts", new JSONArray().put(new JSONObject().put("text", text)));
+                      convo.put(u);
+                  } catch (Exception e) { }
+                  final TextView wait = new TextView(this);
+                  wait.setText("GEN soch raha hai...");
+                  wait.setTextColor(0xFF8A8F99);
+                  wait.setPadding(dp(16), dp(6), dp(16), dp(6));
+                  chat.addView(wait);
+                  new Thread(() -> {
+                      String out;
+                      try {
+                          JSONObject body = new JSONObject();
+                          body.put("systemInstruction", new JSONObject().put("parts",
+                                  new JSONArray().put(new JSONObject().put("text", SYS))));
+                          body.put("contents", convo);
+                          URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + key);
+                          HttpURLConnection h = (HttpURLConnection) url.openConnection();
+                          h.setRequestMethod("POST");
+                          h.setRequestProperty("Content-Type", "application/json");
+                          h.setDoOutput(true);
+                          h.setConnectTimeout(20000);
+                          h.setReadTimeout(60000);
+                          h.getOutputStream().write(body.toString().getBytes("UTF-8"));
+                          int code = h.getResponseCode();
+                          InputStream is = code < 400 ? h.getInputStream() : h.getErrorStream();
+                          BufferedReader br = new BufferedReader(new InputStreamReader(is, "UTF-8"));
+                          StringBuilder sb = new StringBuilder();
+                          String line;
+                          while ((line = br.readLine()) != null) sb.append(line).append("\n");
+                          if (code == 429) {
+                              out = "Free limit poori ho gayi. Thodi der baad try kijiye.";
+                          } else if (code >= 400) {
+                              out = "Gemini se error aaya (" + code + "). Key check kijiye.";
+                          } else {
+                              JSONObject r = new JSONObject(sb.toString());
+                              out = r.getJSONArray("candidates").getJSONObject(0)
+                                      .getJSONObject("content").getJSONArray("parts")
+                                      .getJSONObject(0).getString("text").trim();
+                              JSONObject m = new JSONObject();
+                              m.put("role", "model");
+                              m.put("parts", new JSONArray().put(new JSONObject().put("text", out)));
+                              convo.put(m);
+                          }
+                      } catch (Exception e) {
+                          out = "Internet ya jawab mein dikkat aayi.";
+                      }
+                      final String fin = out;
+                      runOnUiThread(() -> {
+                          chat.removeView(wait);
+                          say(fin);
+                      });
+                  }).start();
               }
 
               @Override
