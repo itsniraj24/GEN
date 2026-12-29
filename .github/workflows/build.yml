@@ -418,7 +418,7 @@ jobs:
         run: |
           mkdir -p app/src/main/res/drawable-nodpi
           cp repo/logo.png app/src/main/res/drawable-nodpi/logo.png
-         echo "android { signingConfigs { debug { storeFile file('../repo/debug.keystore'); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' } } }" >> app/build.gradle
+          echo "android { signingConfigs { debug { storeFile file('../repo/debug.keystore'); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' } } }" >> app/build.gradle
           python3 - <<'EOF'
           m = 'app/src/main/AndroidManifest.xml'
           s = open(m).read()
